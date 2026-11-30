@@ -27,9 +27,9 @@ public class MessagesClient {
     private final boolean enabled;
 
     public MessagesClient(
-            @Value("${xhzb.sms8.endpoint:https://app.sms8.io/api/v1/messages}") String endpoint,
-            @Value("${xhzb.sms8.api-key:${SMS8_API_KEY:8dc8149cd37deafdfac003d0b97c83fa5d0b759c}}") String apiKey,
-            @Value("${xhzb.sms8.enabled:true}") boolean enabled) {
+            @Value("${nursing.sms8.endpoint}") String endpoint,
+            @Value("${nursing.sms8.api-key}") String apiKey,
+            @Value("${nursing.sms8.enabled}") boolean enabled) {
         this.endpoint = endpoint;
         this.apiKey = apiKey;
         this.enabled = enabled;

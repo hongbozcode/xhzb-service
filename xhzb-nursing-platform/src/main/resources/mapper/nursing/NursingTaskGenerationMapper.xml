@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xhzb.nursing.mapper.NursingTaskGenerationMapper">
+    <resultMap id="dailyItem" type="com.xhzb.nursing.domain.dto.DailyNursingPlanItem">
+        <id property="planItemId" column="plan_item_id"/>
+        <result property="elderId" column="elder_id"/>
+        <result property="elderName" column="elder_name"/>
+        <result property="bedNumber" column="bed_number"/>
+        <result property="projectId" column="project_id"/>
+        <result property="projectName" column="project_name"/>
+        <result property="executeTime" column="execute_time"/>
+        <result property="executeFrequency" column="execute_frequency"/>
+    </resultMap>
+
+    <sql id="activeAdmission">
+        c.status = 0 AND e.status = 1
+        AND c.start_date &lt;= #{day}
+        AND (c.end_date IS NULL OR c.end_date &gt;= #{day})
+    </sql>
+
+    <sql id="effectiveConfig">
+        SELECT cc.nursing_level_id
+        FROM check_in_config cc
+        WHERE cc.check_in_id = c.id
+        AND cc.fee_start_date &lt;= #{day}
+        AND (cc.fee_end_date IS NULL OR cc.fee_end_date &gt;= #{day})
+        ORDER BY cc.fee_start_date DESC, cc.id DESC
+        LIMIT 1
+    </sql>
+
+    <select id="findScanUpperBound" resultType="long">
+        SELECT COALESCE(MAX(id), 0) FROM check_in
+    </select>
+
+    <select id="findCandidateIds" resultType="long">
+        SELECT c.id
+        FROM check_in c JOIN elder e ON e.id = c.elder_id
+        WHERE c.id &gt; #{afterId} AND c.id &lt;= #{upperBound}
+        AND <include refid="activeAdmission"/>
+        ORDER BY c.id
+        LIMIT #{limit}
+    </select>
+
+    <select id="lockCheckIn" resultType="long">
+        SELECT id FROM check_in WHERE id = #{checkInId} FOR UPDATE
+    </select>
+
+    <select id="findCompletedCount" resultType="int">
+        SELECT generated_count
+        FROM nursing_task_generation_log
+        WHERE check_in_id = #{checkInId} AND business_date = #{day}
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="isEligible" resultType="boolean">
+        SELECT EXISTS (
+        SELECT 1 FROM check_in c
+        JOIN elder e ON e.id = c.elder_id
+        JOIN nursing_level l ON l.id = (<include refid="effectiveConfig"/>) AND l.status = 1
+        JOIN nursing_plan np ON np.id = l.lplan_id AND np.status = 1
+        WHERE c.id = #{checkInId} AND <include refid="activeAdmission"/>
+        )
+    </select>
+
+    <select id="findDailyItems" resultMap="dailyItem">
+        SELECT p.id AS plan_item_id, c.elder_id, c.elder_name, c.bed_number,
+        p.project_id, pr.name AS project_name, p.execute_time, p.execute_frequency
+        FROM check_in c JOIN elder e ON e.id = c.elder_id
+        JOIN nursing_level l ON l.id = (<include refid="effectiveConfig"/>) AND l.status = 1
+        JOIN nursing_plan np ON np.id = l.lplan_id AND np.status = 1
+        JOIN nursing_project_plan p ON p.plan_id = np.id AND p.execute_cycle = 0
+        JOIN nursing_project pr ON pr.id = p.project_id AND pr.status = 1
+        WHERE c.id = #{checkInId} AND <include refid="activeAdmission"/>
+        ORDER BY p.id
+    </select>
+
+    <insert id="insertTasks">
+        INSERT INTO nursing_task
+        (project_id, project_name, elder_id, elder_name, bed_number,
+        estimated_server_time, status, create_time)
+        VALUES
+        <foreach collection="tasks" item="task" separator=",">
+            (#{task.projectId}, #{task.projectName}, #{task.elderId}, #{task.elderName},
+            #{task.bedNumber}, #{task.estimatedServerTime}, #{task.status}, CURRENT_TIMESTAMP)
+        </foreach>
+    </insert>
+
+    <insert id="insertCompleted">
+        INSERT INTO nursing_task_generation_log (check_in_id, business_date, generated_count)
+        VALUES (#{checkInId}, #{day}, #{count})
+    </insert>
+</mapper>

@@ -1,6 +1,9 @@
 package com.xhzb.nursing.controller;
 
 import java.util.List;
+
+import com.xhzb.nursing.domain.vo.DailyNursingGenerationResult;
+import com.xhzb.nursing.service.impl.DailyNursingGenerationService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +40,8 @@ public class NursingTaskController extends BaseController
 {
     @Autowired
     private INursingTaskService nursingTaskService;
+    @Autowired
+    private DailyNursingGenerationService dailyNursingGenerationService;
 
     /**
      * 查询护理任务列表
@@ -111,5 +116,24 @@ public class NursingTaskController extends BaseController
     public AjaxResult remove(@Schema(name = "护理任务ID", requiredMode = Schema.RequiredMode.REQUIRED) @PathVariable Long[] ids)
     {
         return toAjax(nursingTaskService.deleteNursingTaskByIds(ids));
+    }
+
+    /** 同步执行单人补发，在当前请求返回结果。 */
+    @PostMapping("/generation/{checkInId}")
+    public AjaxResult generateOne(@PathVariable("checkInId") long checkInId) {
+        DailyNursingGenerationResult result = dailyNursingGenerationService.generateOne(checkInId, dailyNursingGenerationService.today());
+        if (result.status() == DailyNursingGenerationResult.Status.BUSY) {
+            return AjaxResult.error("该入住记录正在生成，请稍后查询结果", result);
+        }
+        if (result.status() == DailyNursingGenerationResult.Status.NOT_ELIGIBLE || result.status() == DailyNursingGenerationResult.Status.NO_DAILY_PLAN) {
+            return AjaxResult.error("该入住记录当天没有符合条件的每日护理计划", result);
+        }
+        return AjaxResult.success(result);
+    }
+
+    /** 查询当天已提交的生成结果。 */
+    @GetMapping("/generation/{checkInId}")
+    public AjaxResult inspect(@PathVariable("checkInId") long checkInId) {
+        return AjaxResult.success(dailyNursingGenerationService.inspect(checkInId, dailyNursingGenerationService.today()));
     }
 }

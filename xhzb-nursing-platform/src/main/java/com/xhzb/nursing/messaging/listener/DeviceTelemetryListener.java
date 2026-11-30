@@ -32,7 +32,7 @@ public class DeviceTelemetryListener {
     private final AlertSmsService alertSmsService;
 
     /** 消费 IoTDA 设备上报并保存设备数据。 */
-    @RabbitListener(autoStartup = "${xhzb.iot.demo-consumers:true}", bindings = @QueueBinding(
+    @RabbitListener(autoStartup = "${nursing.iot.demo-consumers}", bindings = @QueueBinding(
             value = @Queue(value = MqConfig.DEVICE_DATA_QUEUE, durable = "true"),
             exchange = @Exchange(
                     value = MqConfig.IOT_EXCHANGE,
@@ -46,7 +46,7 @@ public class DeviceTelemetryListener {
     }
 
     /** 消费已提交的报警事件并发送短信通知。 */
-    @RabbitListener(autoStartup = "${xhzb.iot.demo-consumers:true}", bindings = @QueueBinding(
+    @RabbitListener(autoStartup = "${nursing.iot.demo-consumers}", bindings = @QueueBinding(
             value = @Queue(value = MqConfig.DEVICE_ALERT_QUEUE, durable = "true"),
             exchange = @Exchange(
                     value = MqConfig.IOT_EXCHANGE,
