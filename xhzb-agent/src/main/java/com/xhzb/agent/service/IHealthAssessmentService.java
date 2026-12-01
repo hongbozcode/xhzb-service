@@ -1,4 +1,4 @@
-package com.xhzb.nursing.service;
+package com.xhzb.agent.service;
 
 import com.xhzb.nursing.domain.vo.AssessmentElderVo;
 
@@ -57,12 +57,8 @@ public interface IHealthAssessmentService extends IService<HealthAssessment>
      */
     public int deleteHealthAssessmentById(Long id);
 
-    /**
-     * AI评估
-     * @param dto
-     * @return
-     */
-    long assessmentData(ElderAssessmentDto dto);
+    /** 作废活动评估并取消未完成的记录。 */
+    void cancel(Long id);
 
     /**
      * 查看评估详情(评估结果)

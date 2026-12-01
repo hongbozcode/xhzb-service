@@ -55,3 +55,4 @@ docs
 lessons
 reference
 *.md
+!sql/AI_PRIVATE_FILE_MIGRATION.md

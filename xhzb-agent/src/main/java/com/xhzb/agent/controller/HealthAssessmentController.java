@@ -1,9 +1,13 @@
-package com.xhzb.nursing.controller;
+package com.xhzb.agent.controller;
 
 
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
+import com.xhzb.agent.domain.dto.AssessmentSubmission;
+import com.xhzb.agent.service.impl.HealthAssessmentRunService;
+import com.xhzb.common.exception.ServiceException;
 import com.xhzb.nursing.domain.dto.ElderAssessmentDto;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,7 +28,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.xhzb.nursing.domain.HealthAssessment;
-import com.xhzb.nursing.service.IHealthAssessmentService;
+import com.xhzb.agent.service.IHealthAssessmentService;
 import com.xhzb.common.utils.poi.ExcelUtil;
 import com.xhzb.common.core.page.TableDataInfo;
 
@@ -41,11 +45,13 @@ public class HealthAssessmentController extends BaseController
 {
     @Autowired
     private IHealthAssessmentService healthAssessmentService;
+    @Autowired
+    private HealthAssessmentRunService assessmentRuns;
 
     /**
      * 查询健康评估记录列表
      */
-    @PreAuthorize("@ss.hasPermi('nursing:healthAssessment:list')")
+    @PreAuthorize("@ss.hasAnyPermi('nursing:healthAssessment:list,enterQuit:healthAssessment:details,enterQuit:healthAssessment:detailsSteps')")
     @GetMapping("/list")
     @Operation(summary = "查询健康评估记录列表")
     public TableDataInfo list(HealthAssessment healthAssessment)
@@ -72,7 +78,7 @@ public class HealthAssessmentController extends BaseController
     /**
      * 获取健康评估采集数据详细信息
      */
-    @PreAuthorize("@ss.hasPermi('nursing:healthAssessment:query')")
+    @PreAuthorize("@ss.hasAnyPermi('nursing:healthAssessment:query,enterQuit:healthAssessment:details,enterQuit:healthAssessment:detailsSteps')")
     @GetMapping(value = "/{id}")
     @Operation(summary = "获取健康评估记录详细信息")
     public AjaxResult getInfo(@Schema(name = "健康评估记录ID", requiredMode = Schema.RequiredMode.REQUIRED)
@@ -84,24 +90,28 @@ public class HealthAssessmentController extends BaseController
     /**
      * 新增健康评估记录
      */
-    @PreAuthorize("@ss.hasPermi('nursing:healthAssessment:add')")
-    @Log(title = "健康评估记录", businessType = BusinessType.INSERT)
+    @PreAuthorize("@ss.hasAnyPermi('nursing:healthAssessment:add,enterQuit:healthAssessment:detailsSteps')")
     @PostMapping
     @Operation(summary = "新增健康评估记录")
     public AjaxResult add(@RequestBody ElderAssessmentDto dto)
     {
+        if (dto.getId() != null) {
+            throw new ServiceException("新增评估无需提供评估 ID", 400);
+        }
         return success(healthAssessmentService.insertOrUpdateHealthAssessment(dto));
     }
 
     /**
      * 修改健康评估记录
      */
-    @PreAuthorize("@ss.hasPermi('nursing:healthAssessment:edit')")
-    @Log(title = "健康评估记录", businessType = BusinessType.UPDATE)
+    @PreAuthorize("@ss.hasAnyPermi('nursing:healthAssessment:edit,enterQuit:healthAssessment:detailsSteps')")
     @PutMapping
     @Operation(summary = "修改健康评估记录")
     public AjaxResult edit(@RequestBody ElderAssessmentDto dto)
     {
+        if (dto.getId() == null) {
+            throw new ServiceException("修改评估需要评估 ID", 400);
+        }
         return success(healthAssessmentService.insertOrUpdateHealthAssessment(dto));
     }
 
@@ -109,8 +119,24 @@ public class HealthAssessmentController extends BaseController
      * AI评估
      */
     @PostMapping("/assessmentData")
-    public AjaxResult assessmentData(@RequestBody ElderAssessmentDto dto){
-        return success(healthAssessmentService.assessmentData(dto));
+    @PreAuthorize("@ss.hasPermi('enterQuit:healthAssessment:detailsSteps') or "
+            + "(#dto.id == null ? @ss.hasPermi('nursing:healthAssessment:add') : @ss.hasPermi('nursing:healthAssessment:edit'))")
+    public CompletableFuture<AjaxResult> assessmentData(@RequestBody AssessmentSubmission dto) {
+        return assessmentRuns.submit(dto).thenApply(this::success);
+    }
+
+    /** 浏览器超时或断开后，按当前操作者的请求键恢复运行。 */
+    @GetMapping("/runs/{requestId}")
+    @PreAuthorize("@ss.hasAnyPermi('nursing:healthAssessment:add,nursing:healthAssessment:edit,enterQuit:healthAssessment:detailsSteps')")
+    public AjaxResult run(@PathVariable String requestId) {
+        return success(assessmentRuns.status(requestId));
+    }
+
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("@ss.hasAnyPermi('nursing:healthAssessment:edit,enterQuit:healthAssessment:detailsSteps')")
+    public AjaxResult cancel(@PathVariable Long id) {
+        healthAssessmentService.cancel(id);
+        return success();
     }
 
     /**
@@ -118,6 +144,7 @@ public class HealthAssessmentController extends BaseController
      * @return
      */
     @GetMapping("/report/{id}")
+    @PreAuthorize("@ss.hasAnyPermi('nursing:healthAssessment:query,enterQuit:healthAssessment:details,enterQuit:healthAssessment:detailsSteps')")
     public AjaxResult getAssessmentDetail(@PathVariable Long id) {
         return success(healthAssessmentService.getAssessmentDetail(id));
     }
