@@ -134,4 +134,4 @@ xhzb:
   ai:
     chat:
       base-url: http://127.0.0.1:8000
-      token: ${XHZB_API_CHAT_TOKEN:}
+      token: 5Q5cZZgekkLKYRaiqpOe035VsFa9DgDOfpR7QgMI6HG1Z5A3fJW6jjHPTJy3dtsh
