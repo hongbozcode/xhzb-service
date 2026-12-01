@@ -1,5 +1,6 @@
 package com.xhzb.framework.config;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,6 +30,9 @@ import com.xhzb.framework.security.handle.LogoutSuccessHandlerImpl;
 @EnableMethodSecurity(prePostEnabled = true, securedEnabled = true)
 @Configuration
 public class SecurityConfig {
+    /** 由已通过授权的控制器设置，异步完成派发复用原请求的授权结果。 */
+    public static final String AUTHORIZED_ASYNC_DISPATCH = SecurityConfig.class.getName() + ".AUTHORIZED_ASYNC_DISPATCH";
+
     /**
      * 自定义用户认证逻辑
      */
@@ -107,8 +111,12 @@ public class SecurityConfig {
                 // 注解标记允许匿名访问的url
                 .authorizeHttpRequests((requests) -> {
                     permitAllUrl.getUrls().forEach(url -> requests.requestMatchers(url).permitAll());
-                    // 对于登录login 注册register 验证码captchaImage 允许匿名访问
-                    requests.requestMatchers("/login", "/register", "/captchaImage", "/member/**", "/ai/chat").permitAll()
+                    // 只有服务端已授权并标记的原请求可继续异步派发。
+                    requests.requestMatchers(request -> request.getDispatcherType() == DispatcherType.ASYNC
+                                    && (request.getMethod() + " " + request.getServletPath())
+                                    .equals(request.getAttribute(AUTHORIZED_ASYNC_DISPATCH))).permitAll()
+                            // 登录、注册和验证码允许匿名访问。
+                            .requestMatchers("/login", "/register", "/captchaImage", "/member/**").permitAll()
                             // 静态资源，可匿名访问
                             .requestMatchers(HttpMethod.GET, "/", "*.html", "*.css", "*.js", "/profile/**").permitAll()
                             .requestMatchers("/swagger-ui.html", "/v3/api-docs/**", "/swagger-ui/**", "/druid/**").permitAll()

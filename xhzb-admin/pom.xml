@@ -54,6 +54,11 @@
             <artifactId>xhzb-nursing-platform</artifactId>
         </dependency>
 
+        <dependency>
+            <groupId>com.xhzb</groupId>
+            <artifactId>xhzb-agent</artifactId>
+        </dependency>
+
     </dependencies>
 
     <build>

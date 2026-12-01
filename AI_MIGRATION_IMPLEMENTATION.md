@@ -25,6 +25,8 @@
 
 ## 3. 目标架构与两个 Agent
 
+Java 的 Agent 接入代码统一放在 [`xhzb-agent` 模块](xhzb-agent/src/main/java/com/xhzb/agent)，由 `xhzb-admin` 装配。客服会话、SSE 代理、Python 客户端，以及后续评估 Agent 接入和 Worker 内部接口都归入该模块。SQL 增量脚本通过仓库的 `sql/` 目录管理。
+
 | 组件 | 责任 |
 | --- | --- |
 | 管理端 Vue | 继续只请求 Java。智询处理会话与 SSE，知识库展示解析状态和来源，健康评估保留现有表单和报告页面。 |

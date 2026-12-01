@@ -129,3 +129,9 @@ nursing:
     api-key: ${SMS8_API_KEY:8dc8149cd37deafdfac003d0b97c83fa5d0b759c}
   iot:
     demo-consumers: true
+
+xhzb:
+  ai:
+    chat:
+      base-url: http://127.0.0.1:8000
+      token: ${XHZB_API_CHAT_TOKEN:}
