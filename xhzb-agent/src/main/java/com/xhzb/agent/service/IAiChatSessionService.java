@@ -1,5 +1,7 @@
 package com.xhzb.agent.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.xhzb.agent.domain.AiChatRun;
 import com.xhzb.agent.domain.dto.AiChatRequest;
 import com.xhzb.agent.domain.vo.AiChatHistory;
@@ -26,11 +28,11 @@ public interface IAiChatSessionService {
 
     /** 检查运行仍有效后原子保存最终结果并释放会话。 */
     AiChatHistory.Run finish(AiChatRun run, String status, String errorCode, String output,
-                             String citations, String dependencies);
+                             String citations, String dependencies, String workflowState);
 
     /** Java 受理后的请求和有序模型输入。 */
     record Claim(AiChatRun run, String prompt, List<HistoryMessage> history,
-                 com.fasterxml.jackson.databind.node.ArrayNode historyDependencies) { }
+                 ArrayNode historyDependencies, JsonNode previousState) { }
 
     /** 唯一会进入模型历史的字段。 */
     record HistoryMessage(String role, String content) { }

@@ -88,7 +88,7 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
         run.setStatus(RUNNING);
         run.setDeadlineAt(now + timeout.toMillis());
         mapper.insertRun(run);
-        mapper.insertMessage(chatId, runId, "user", prompt, null, null);
+        mapper.insertMessage(chatId, runId, "user", prompt, null, null, null);
         return buildContext(run, prompt);
     }
 
@@ -162,6 +162,7 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
         List<HistoryMessage> messages = new ArrayList<>();
         Set<JsonNode> dependencies = new LinkedHashSet<>();
         int remaining = 24_000;
+        JsonNode previousState = null;
         // 只纳入完整且授权的对话轮。该轮传给模型的依赖也写入新答案，避免衍生正文绕过撤权。
         for (int i = 0; i + 1 < recent.size() && messages.size() < 16; i += 2) {
             AiChatMessage assistant = recent.get(i);
@@ -171,8 +172,15 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
                     || !visible(run.getOwnerUserId(), assistant, json(assistant.getCitationsJson()))) {
                 continue;
             }
-            int size = assistant.getContent().length() + user.getContent().length();
-            if (size > remaining || assistant.getContent().length() > 12_000 || user.getContent().length() > 12_000) {
+            JsonNode workflow = json(assistant.getWorkflowStateJson());
+            if (i == 0 && workflow.isObject()) {
+                previousState = workflow;
+            }
+            // 护理目录的历史正文不会被下轮模型复用，候选记录通过当前权限重查。
+            String answer = "nursing".equals(workflow.path("workflow").asText())
+                    ? "本轮已查询护理目录。" : assistant.getContent();
+            int size = answer.length() + user.getContent().length();
+            if (size > remaining || answer.length() > 12_000 || user.getContent().length() > 12_000) {
                 break;
             }
             Set<JsonNode> combined = new LinkedHashSet<>(dependencies);
@@ -182,11 +190,11 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
             }
             dependencies = combined;
             remaining -= size;
-            messages.add(new HistoryMessage("assistant", assistant.getContent()));
+            messages.add(new HistoryMessage("assistant", answer));
             messages.add(new HistoryMessage("user", user.getContent()));
         }
         Collections.reverse(messages);
-        return new Claim(run, prompt, List.copyOf(messages), JSON.createArrayNode().addAll(dependencies));
+        return new Claim(run, prompt, List.copyOf(messages), JSON.createArrayNode().addAll(dependencies), previousState);
     }
 
     private static JsonNode json(String stored) {
@@ -220,7 +228,7 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
 
     @Override
     public AiChatHistory.Run finish(AiChatRun run, String status, String errorCode, String output,
-                                    String citations, String dependencies) {
+                                    String citations, String dependencies, String workflowState) {
         return transactions.execute(ignored -> {
             // 最终入库前重查整个依赖集合，包含本轮证据及传入模型的历史答案来源。
             boolean visible = !"completed".equals(status)
@@ -234,7 +242,7 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
                 if (run.getRunId().equals(session.getActiveRunId())
                         && mapper.finishRun(run.getRunId(), outcome, failure, now) == 1) {
                     if ("completed".equals(outcome)) {
-                        mapper.insertMessage(run.getChatId(), run.getRunId(), "assistant", output, citations, dependencies);
+                        mapper.insertMessage(run.getChatId(), run.getRunId(), "assistant", output, citations, dependencies, workflowState);
                     }
                     mapper.releaseSlot(run.getChatId(), run.getRunId(), now);
                 }

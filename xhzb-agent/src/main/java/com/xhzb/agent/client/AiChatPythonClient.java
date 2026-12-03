@@ -66,9 +66,12 @@ public class AiChatPythonClient {
     /** 凭据、用户标识和总截止时间来自服务端，统一发送到固定内部路径。 */
     public Flux<ServerSentEvent<JsonNode>> stream(IAiChatSessionService.Claim claim, String userToken) {
         AiChatRun run = claim.run();
-        Map<String, Object> body = Map.of(
+        Map<String, Object> body = new java.util.LinkedHashMap<>(Map.of(
                 "schemaVersion", 1, "requestId", run.getRequestId(), "runId", run.getRunId(),
-                "chatId", run.getChatId(), "prompt", claim.prompt(), "history", claim.history());
+                "chatId", run.getChatId(), "prompt", claim.prompt(), "history", claim.history()));
+        if (claim.previousState() != null) {
+            body.put("previousState", claim.previousState());
+        }
         return client.post().uri("/v1/chat/runs").contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.TEXT_EVENT_STREAM)
                 .headers(headers -> {

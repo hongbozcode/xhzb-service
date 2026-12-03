@@ -52,7 +52,7 @@ public class AiChatStreamService {
             ServerSentEvent<JsonNode> accepted = state.frame("accepted",
                     JSON.objectNode().put("chatId", run.getChatId()).put("requestId", run.getRequestId()));
             return Flux.concat(Mono.just(accepted),
-                            Flux.defer(() -> afterAccepted(claim, state, knowledge.enabled() ? userToken : null)))
+                            Flux.defer(() -> afterAccepted(claim, state, userToken)))
                     .doFinally(signal -> {
                         if (signal == SignalType.CANCEL) {
                             // 响应断开取消 WebClient 订阅。JDBC 收尾另行执行，条件更新保护已提交结果。
@@ -105,7 +105,7 @@ public class AiChatStreamService {
         try {
             AiChatHistory.Run committed = sessions.finish(state.run, state.status,
                     state.failure == null ? null : state.failure.name(), state.output.toString(),
-                    state.citations.toString(), state.dependencies.toString());
+                    state.citations.toString(), state.dependencies.toString(), state.workflowState);
             status = committed.getStatus();
             failure = "completed".equals(status) ? null
                     : AiChatFailure.fromCode(committed.getErrorCode(), AiChatFailure.CANCELLED);
@@ -123,7 +123,7 @@ public class AiChatStreamService {
 
     private void cancel(AiChatRun run) {
         try {
-            sessions.finish(run, "cancelled", AiChatFailure.CLIENT_DISCONNECTED.name(), null, null, null);
+            sessions.finish(run, "cancelled", AiChatFailure.CLIENT_DISCONNECTED.name(), null, null, null, null);
         } catch (RuntimeException failure) {
             // 数据库不可用时，租约到期后由后续请求恢复。
             log.warn("traceId={} runId={} errorCode=CANCEL_PERSISTENCE_FAILED", run.getTraceId(), run.getRunId());
@@ -152,6 +152,7 @@ public class AiChatStreamService {
         private final Set<String> citationIds = new HashSet<>();
         private AiChatFailure failure;
         private String status;
+        private String workflowState;
 
         private StreamState(AiChatRun run, ArrayNode historical) {
             this.run = run;
@@ -210,6 +211,7 @@ public class AiChatStreamService {
                             if (failure != null || output.isEmpty()) {
                                 throw new AiChatFailureException(AiChatFailure.UPSTREAM_PROTOCOL_ERROR);
                             }
+                            workflowState = AiChatWorkflowState.validated(payload.path("workflowState"));
                             status = result;
                         }
                         case "failed" -> fail(failure == null ? AiChatFailure.INTERNAL : failure);

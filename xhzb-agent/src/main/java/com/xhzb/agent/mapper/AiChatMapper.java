@@ -104,16 +104,17 @@ public interface AiChatMapper {
                    @Param("runId") String runId, @Param("now") long now);
 
     @Insert("""
-            INSERT INTO ai_chat_message(chat_id, run_id, role, content, citations_json, dependencies_json)
-            VALUES (#{chatId}, #{runId}, #{role}, #{content}, #{citations}, #{dependencies})
+            INSERT INTO ai_chat_message(chat_id, run_id, role, content, citations_json, dependencies_json, workflow_state_json)
+            VALUES (#{chatId}, #{runId}, #{role}, #{content}, #{citations}, #{dependencies}, #{workflowState})
             """)
     void insertMessage(@Param("chatId") String chatId, @Param("runId") String runId, @Param("role") String role,
                        @Param("content") String content, @Param("citations") String citations,
-                       @Param("dependencies") String dependencies);
+                       @Param("dependencies") String dependencies, @Param("workflowState") String workflowState);
 
     String MESSAGE_COLUMNS = """
             m.message_id AS messageId, m.run_id AS runId, m.role, m.content,
-            m.citations_json AS citationsJson, m.dependencies_json AS dependenciesJson
+            m.citations_json AS citationsJson, m.dependencies_json AS dependenciesJson,
+            m.workflow_state_json AS workflowStateJson
             """;
 
     @Select("SELECT " + MESSAGE_COLUMNS + """

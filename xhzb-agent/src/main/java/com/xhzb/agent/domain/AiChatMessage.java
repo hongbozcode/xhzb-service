@@ -15,6 +15,8 @@ public class AiChatMessage {
     private String content;
     /** 实际引用的 JSON 数组。 */
     private String citationsJson;
+    /** 已完成客服轮次的内部工作流状态。 */
+    private String workflowStateJson;
     /** 实际权限依赖的 JSON 数组。 */
     private String dependenciesJson;
 }
