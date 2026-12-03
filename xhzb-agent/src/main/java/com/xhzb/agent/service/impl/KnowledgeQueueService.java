@@ -36,7 +36,7 @@ public class KnowledgeQueueService {
 
     public KnowledgeQueueService(KnowledgeLifecycleMapper mapper, AiPrivateFileMapper files,
             TransactionTemplate transactions,
-            @Value("${xhzb.ai.knowledge.pipeline:bge-m3-hybrid-v1}") String pipeline,
+            @Value("${xhzb.ai.knowledge.pipeline:bge-m3-hybrid-v2}") String pipeline,
             @Value("${xhzb.ai.knowledge.retention-days:90}") int retentionDays) {
         if (!pipeline.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,63}") || retentionDays < 1) {
             throw new IllegalArgumentException("知识流水线版本或原文保留期限无效");

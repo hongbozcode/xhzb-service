@@ -8,7 +8,9 @@ import java.util.concurrent.CompletableFuture;
 import com.xhzb.agent.domain.dto.AssessmentSubmission;
 import com.xhzb.agent.service.impl.HealthAssessmentRunService;
 import com.xhzb.common.exception.ServiceException;
+import com.xhzb.framework.config.SecurityConfig;
 import com.xhzb.nursing.domain.dto.ElderAssessmentDto;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -121,8 +123,13 @@ public class HealthAssessmentController extends BaseController
     @PostMapping("/assessmentData")
     @PreAuthorize("@ss.hasPermi('enterQuit:healthAssessment:detailsSteps') or "
             + "(#dto.id == null ? @ss.hasPermi('nursing:healthAssessment:add') : @ss.hasPermi('nursing:healthAssessment:edit'))")
-    public CompletableFuture<AjaxResult> assessmentData(@RequestBody AssessmentSubmission dto) {
-        return assessmentRuns.submit(dto).thenApply(this::success);
+    public CompletableFuture<AjaxResult> assessmentData(@RequestBody AssessmentSubmission dto,
+                                                         HttpServletRequest request) {
+        CompletableFuture<Long> result = assessmentRuns.submit(dto);
+        // 仅允许已完成首次鉴权和评估受理的同一路径派发异步结果。
+        request.setAttribute(SecurityConfig.AUTHORIZED_ASYNC_DISPATCH,
+                request.getMethod() + " " + request.getServletPath());
+        return result.thenApply(this::success);
     }
 
     /** 浏览器超时或断开后，按当前操作者的请求键恢复运行。 */
