@@ -13,6 +13,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -38,13 +39,19 @@ import java.util.Map;
 public class ChatController extends BaseController {
     private final IAiChatSessionService sessions;
     private final AiChatStreamService streams;
+    @Value("${token.header:Authorization}")
+    private String userTokenHeader;
 
     /** 受理本轮问题并返回浏览器 SSE。 */
     @PreAuthorize("@ss.hasPermi('nursing:chat:use')")
     @PostMapping(value = "/chat", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<Flux<ServerSentEvent<JsonNode>>> chat(@Valid @RequestBody AiChatRequest request,
                                                                HttpServletRequest servletRequest) {
-        Flux<ServerSentEvent<JsonNode>> stream = streams.start(getUserId(), request);
+        String credential = servletRequest.getHeader(userTokenHeader);
+        if (credential != null && credential.startsWith("Bearer ")) {
+            credential = credential.substring(7);
+        }
+        Flux<ServerSentEvent<JsonNode>> stream = streams.start(getUserId(), request, credential);
         // 初始请求完成方法鉴权和会话受理后，允许 Servlet 派发该响应的完成结果。
         servletRequest.setAttribute(SecurityConfig.AUTHORIZED_ASYNC_DISPATCH,
                 servletRequest.getMethod() + " " + servletRequest.getServletPath());

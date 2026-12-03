@@ -64,14 +64,19 @@ public class AiChatPythonClient {
     }
 
     /** 凭据、用户标识和总截止时间来自服务端，统一发送到固定内部路径。 */
-    public Flux<ServerSentEvent<JsonNode>> stream(IAiChatSessionService.Claim claim) {
+    public Flux<ServerSentEvent<JsonNode>> stream(IAiChatSessionService.Claim claim, String userToken) {
         AiChatRun run = claim.run();
         Map<String, Object> body = Map.of(
                 "schemaVersion", 1, "requestId", run.getRequestId(), "runId", run.getRunId(),
                 "chatId", run.getChatId(), "prompt", claim.prompt(), "history", claim.history());
         return client.post().uri("/v1/chat/runs").contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.TEXT_EVENT_STREAM)
-                .headers(headers -> headers.setBearerAuth(token))
+                .headers(headers -> {
+                    headers.setBearerAuth(token);
+                    if (userToken != null && userToken.length() <= 4096 && TOKEN.matcher(userToken).matches()) {
+                        headers.set("X-User-Token", userToken);
+                    }
+                })
                 .header("X-Trace-Id", run.getTraceId())
                 .header("X-Actor-User-Id", run.getOwnerUserId().toString())
                 .header("X-Deadline-At", Instant.ofEpochMilli(run.getDeadlineAt()).toString())

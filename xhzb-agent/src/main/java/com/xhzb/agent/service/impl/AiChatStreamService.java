@@ -41,16 +41,18 @@ public class AiChatStreamService {
 
     private final IAiChatSessionService sessions;
     private final AiChatPythonClient client;
+    private final KnowledgeAccessService knowledge;
 
     /** 在请求线程取得身份、验证上游配置并提交受理事务。 */
-    public Flux<ServerSentEvent<JsonNode>> start(long userId, AiChatRequest request) {
+    public Flux<ServerSentEvent<JsonNode>> start(long userId, AiChatRequest request, String userToken) {
         IAiChatSessionService.Claim claim = sessions.claim(userId, request, client.timeout());
         AiChatRun run = claim.run();
         return Flux.defer(() -> {
-            StreamState state = new StreamState(run);
+            StreamState state = new StreamState(run, claim.historyDependencies());
             ServerSentEvent<JsonNode> accepted = state.frame("accepted",
                     JSON.objectNode().put("chatId", run.getChatId()).put("requestId", run.getRequestId()));
-            return Flux.concat(Mono.just(accepted), Flux.defer(() -> afterAccepted(claim, state)))
+            return Flux.concat(Mono.just(accepted),
+                            Flux.defer(() -> afterAccepted(claim, state, knowledge.enabled() ? userToken : null)))
                     .doFinally(signal -> {
                         if (signal == SignalType.CANCEL) {
                             // 响应断开取消 WebClient 订阅。JDBC 收尾另行执行，条件更新保护已提交结果。
@@ -60,10 +62,11 @@ public class AiChatStreamService {
         });
     }
 
-    private Flux<ServerSentEvent<JsonNode>> afterAccepted(IAiChatSessionService.Claim claim, StreamState state) {
+    private Flux<ServerSentEvent<JsonNode>> afterAccepted(IAiChatSessionService.Claim claim, StreamState state,
+                                                          String userToken) {
         Duration remaining = Duration.ofMillis(Math.max(0, claim.run().getDeadlineAt() - System.currentTimeMillis()));
         Mono<Object> deadline = Mono.delay(remaining).then(Mono.error(new AiChatFailureException(AiChatFailure.TIMEOUT)));
-        Flux<ServerSentEvent<JsonNode>> data = client.stream(claim)
+        Flux<ServerSentEvent<JsonNode>> data = client.stream(claim, userToken)
                 .takeUntilOther(deadline)
                 // JDBC 归属复核和结果提交不得阻塞上游读取线程。
                 .publishOn(Schedulers.boundedElastic(), 16)
@@ -140,17 +143,19 @@ public class AiChatStreamService {
         return AiChatFailure.INTERNAL;
     }
 
-    private static final class StreamState {
+    private final class StreamState {
         private final AiChatRun run;
         private final Set<String> seen = new HashSet<>();
         private final StringBuilder output = new StringBuilder();
         private final ArrayNode citations = JSON.arrayNode();
-        private final ArrayNode dependencies = JSON.arrayNode();
+        private final ArrayNode dependencies;
+        private final Set<String> citationIds = new HashSet<>();
         private AiChatFailure failure;
         private String status;
 
-        private StreamState(AiChatRun run) {
+        private StreamState(AiChatRun run, ArrayNode historical) {
             this.run = run;
+            this.dependencies = historical.deepCopy();
         }
 
         private ServerSentEvent<JsonNode> accept(ServerSentEvent<JsonNode> frame) {
@@ -176,6 +181,28 @@ public class AiChatStreamService {
                     return frame(eventId, type, JSON.objectNode().put("text", text.asText()));
                 }
                 case "error" -> failure = AiChatFailure.fromCode(payload.path("code").asText(), AiChatFailure.INTERNAL);
+                case "citation" -> {
+                    // 只转发 Java 签发并验证过的收据，定位权限在浏览器之外复核。
+                    if (failure != null || !output.isEmpty() || citationIds.size() >= 5) {
+                        throw new AiChatFailureException(AiChatFailure.UPSTREAM_PROTOCOL_ERROR);
+                    }
+                    ObjectNode verified = knowledge.verifyCitation(run, payload);
+                    if (verified == null || !citationIds.add(verified.path("citationId").asText())) {
+                        throw new AiChatFailureException(AiChatFailure.KNOWLEDGE_UNAVAILABLE);
+                    }
+                    citations.add(verified);
+                    ObjectNode dependency = JSON.objectNode().put("knowledgeId", verified.path("knowledgeId").asText())
+                            .put("sourceVersion", verified.path("sourceVersion").asText())
+                            .put("buildId", verified.path("buildId").asText());
+                    boolean seenDependency = false;
+                    for (JsonNode existing : dependencies) {
+                        seenDependency |= existing.equals(dependency);
+                    }
+                    if (!seenDependency) {
+                        dependencies.add(dependency);
+                    }
+                    return frame(eventId, type, verified);
+                }
                 case "done" -> {
                     String result = payload.path("status").asText();
                     switch (result) {
@@ -193,7 +220,6 @@ public class AiChatStreamService {
                         default -> throw new AiChatFailureException(AiChatFailure.UPSTREAM_PROTOCOL_ERROR);
                     }
                 }
-                // A16/A18 注册授权工具和引用后再开放相关事件，当前客服按纯聊天契约执行。
                 default -> throw new AiChatFailureException(AiChatFailure.UPSTREAM_PROTOCOL_ERROR);
             }
             return null;

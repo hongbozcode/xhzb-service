@@ -1,5 +1,8 @@
 package com.xhzb.agent.service.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.xhzb.agent.domain.AiChatMessage;
 import com.xhzb.agent.domain.AiChatRun;
 import com.xhzb.agent.domain.AiChatSession;
@@ -20,8 +23,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /** 以会话行锁和请求唯一键协调跨实例的运行受理与落库。 */
@@ -29,8 +34,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AiChatSessionServiceImpl implements IAiChatSessionService {
     private static final String RUNNING = "running";
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final AiChatMapper mapper;
     private final TransactionTemplate transactions;
+    private final KnowledgeAccessService knowledge;
 
     @Override
     public Claim claim(long userId, AiChatRequest request, Duration timeout) {
@@ -82,10 +89,7 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
         run.setDeadlineAt(now + timeout.toMillis());
         mapper.insertRun(run);
         mapper.insertMessage(chatId, runId, "user", prompt, null, null);
-        List<HistoryMessage> context = new ArrayList<>(mapper.completedContext(chatId).stream()
-                .map(message -> new HistoryMessage(message.getRole(), message.getContent())).toList());
-        Collections.reverse(context);
-        return new Claim(run, prompt, List.copyOf(context));
+        return buildContext(run, prompt);
     }
 
     private void checkExisting(long userId, String requestId, String fingerprint) {
@@ -130,21 +134,70 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
                 throw new AiChatException(404, "NOT_FOUND", "找不到运行");
             }
             List<AiChatHistory.Message> messages = mapper.history(chatId).stream()
-                    .map(AiChatSessionServiceImpl::visibleMessage).toList();
+                    .map(item -> visibleMessage(userId, item)).toList();
             return new AiChatHistory(chatId, session.getTitle(), session.getUpdatedAt(), messages, view(run));
         });
     }
 
-    private static AiChatHistory.Message visibleMessage(AiChatMessage item) {
-        // 保存引用和依赖，A16 接入业务权限复核前，对相关正文实行默认拒绝。
-        String content = hasDependencies(item) ? "当前无法查看此回复所依赖的资料。" : item.getContent();
+    private AiChatHistory.Message visibleMessage(long actor, AiChatMessage item) {
+        JsonNode citations = json(item.getCitationsJson());
+        boolean visible = visible(actor, item, citations);
+        List<JsonNode> references = new ArrayList<>();
+        if (visible) {
+            citations.forEach(references::add);
+        }
+        String content = visible ? item.getContent() : "当前无法查看此回复所依赖的资料。";
         return new AiChatHistory.Message(item.getMessageId().toString(), item.getRunId(),
-                item.getRole(), content, List.of());
+                item.getRole(), content, references);
     }
 
-    private static boolean hasDependencies(AiChatMessage item) {
-        return (item.getDependenciesJson() != null && !"[]".equals(item.getDependenciesJson()))
-                || (item.getCitationsJson() != null && !"[]".equals(item.getCitationsJson()));
+    private boolean visible(long actor, AiChatMessage item, JsonNode citations) {
+        JsonNode dependencies = json(item.getDependenciesJson());
+        return citations.isArray() && (citations.isEmpty() || !dependencies.isEmpty())
+                && knowledge.dependenciesVisible(actor, dependencies);
+    }
+
+    private Claim buildContext(AiChatRun run, String prompt) {
+        List<AiChatMessage> recent = mapper.completedContext(run.getChatId());
+        List<HistoryMessage> messages = new ArrayList<>();
+        Set<JsonNode> dependencies = new LinkedHashSet<>();
+        int remaining = 24_000;
+        // 只纳入完整且授权的对话轮。该轮传给模型的依赖也写入新答案，避免衍生正文绕过撤权。
+        for (int i = 0; i + 1 < recent.size() && messages.size() < 16; i += 2) {
+            AiChatMessage assistant = recent.get(i);
+            AiChatMessage user = recent.get(i + 1);
+            if (!"assistant".equals(assistant.getRole()) || !"user".equals(user.getRole())
+                    || !assistant.getRunId().equals(user.getRunId())
+                    || !visible(run.getOwnerUserId(), assistant, json(assistant.getCitationsJson()))) {
+                continue;
+            }
+            int size = assistant.getContent().length() + user.getContent().length();
+            if (size > remaining || assistant.getContent().length() > 12_000 || user.getContent().length() > 12_000) {
+                break;
+            }
+            Set<JsonNode> combined = new LinkedHashSet<>(dependencies);
+            json(assistant.getDependenciesJson()).forEach(combined::add);
+            if (combined.size() > 123) {
+                break;
+            }
+            dependencies = combined;
+            remaining -= size;
+            messages.add(new HistoryMessage("assistant", assistant.getContent()));
+            messages.add(new HistoryMessage("user", user.getContent()));
+        }
+        Collections.reverse(messages);
+        return new Claim(run, prompt, List.copyOf(messages), JSON.createArrayNode().addAll(dependencies));
+    }
+
+    private static JsonNode json(String stored) {
+        if (stored == null) {
+            return JSON.createArrayNode();
+        }
+        try {
+            return JSON.readTree(stored);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return com.fasterxml.jackson.databind.node.NullNode.getInstance();
+        }
     }
 
     @Override
@@ -169,13 +222,18 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
     public AiChatHistory.Run finish(AiChatRun run, String status, String errorCode, String output,
                                     String citations, String dependencies) {
         return transactions.execute(ignored -> {
+            // 最终入库前重查整个依赖集合，包含本轮证据及传入模型的历史答案来源。
+            boolean visible = !"completed".equals(status)
+                    || knowledge.dependenciesVisible(run.getOwnerUserId(), json(dependencies));
+            String outcome = visible ? status : "failed";
+            String failure = visible ? errorCode : "KNOWLEDGE_UNAVAILABLE";
             AiChatSession session = mapper.lockSession(run.getChatId(), run.getOwnerUserId());
             long now = System.currentTimeMillis();
             if (session != null && run.getRunId().equals(session.getActiveRunId())) {
                 expireSlot(session, now);
                 if (run.getRunId().equals(session.getActiveRunId())
-                        && mapper.finishRun(run.getRunId(), status, errorCode, now) == 1) {
-                    if ("completed".equals(status)) {
+                        && mapper.finishRun(run.getRunId(), outcome, failure, now) == 1) {
+                    if ("completed".equals(outcome)) {
                         mapper.insertMessage(run.getChatId(), run.getRunId(), "assistant", output, citations, dependencies);
                     }
                     mapper.releaseSlot(run.getChatId(), run.getRunId(), now);

@@ -124,8 +124,6 @@ public interface AiChatMapper {
     @Select("SELECT " + MESSAGE_COLUMNS + """
             FROM ai_chat_message m JOIN ai_chat_run r ON r.run_id = m.run_id
             WHERE m.chat_id = #{chatId} AND r.status = 'completed'
-              AND COALESCE(JSON_LENGTH(m.dependencies_json), 0) = 0
-              AND COALESCE(JSON_LENGTH(m.citations_json), 0) = 0
             ORDER BY m.message_id DESC LIMIT 32
             """)
     List<AiChatMessage> completedContext(@Param("chatId") String chatId);

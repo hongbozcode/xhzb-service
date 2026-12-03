@@ -28,6 +28,13 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter
     private TokenService tokenService;
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request)
+    {
+        // 该命名空间由知识任务 Controller 校验专用 Bearer，避免将机器凭据交给用户 JWT 解析器。
+        return request.getServletPath().startsWith("/internal/ai/knowledge/jobs/");
+    }
+
+    @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException
     {

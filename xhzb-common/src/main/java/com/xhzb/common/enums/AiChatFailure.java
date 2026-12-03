@@ -10,6 +10,7 @@ public enum AiChatFailure {
     UPSTREAM_PROTOCOL_ERROR("客服响应格式无效", false),
     UPSTREAM_UNAVAILABLE("客服服务暂不可用", true),
     CAPABILITY_UNAVAILABLE("客服能力当前不可用", false),
+    KNOWLEDGE_UNAVAILABLE("本轮知识资料暂不可用或访问权限已变化", true),
     RATE_LIMITED("请求过多，请稍后重试", true),
     TIMEOUT("本轮回复超时", true),
     CHAT_DELETED("会话已删除", false),

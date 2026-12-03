@@ -46,9 +46,24 @@ public class KnowledgeBase extends BaseEntity
     @Excel(name = "优先级(1-5)")
     private String priority;
 
-    /** 文档访问URL */
-    @Schema(title = "文档访问URL")
-    @Excel(name = "文档访问URL")
-    private String documentUrl;
-
+    /** 最新保存的源文件版本。 */
+    private Long sourceVersion;
+    /** 当前服务的原文版本。 */
+    private Long activeSourceVersion;
+    /** 当前可检索构建。 */
+    private String activeBuildId;
+    /** 最新解析任务。 */
+    private String currentJobId;
+    /** 解析状态摘要。 */
+    private String parseStatus;
+    /** 解析任务最近上报的阶段。 */
+    private String parseStage;
+    /** 解析任务最近失败的原因码。 */
+    private String parseErrorCode;
+    /** 逻辑删除时间。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long deletedAt;
+    /** 本次写入是否替换了文件。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean newFile;
 }

@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.io.MemoryUsageSetting;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -36,16 +37,24 @@ public class AiPrivateFileService {
     private final AiPrivateFileMapper files;
     private final AssessmentStateMapper assessments;
     private final AiPrivateObjectStorage storage;
+    @Value("${xhzb.ai.knowledge.max-upload-bytes:10485760}")
+    private int knowledgeMaxBytes = MAX_BYTES;
 
     public String upload(Purpose purpose, MultipartFile upload) {
         Long user = SecurityUtils.getUserId();
-        if (upload.isEmpty() || upload.getSize() > MAX_BYTES) {
-            throw new ServiceException("请上传 10 MB 以内的 PDF", 400);
+        int limit = purpose == Purpose.KNOWLEDGE_SOURCE ? knowledgeMaxBytes : MAX_BYTES;
+        if (limit < 1 || limit > MAX_BYTES) {
+            throw new ServiceException("知识文件上传上限配置无效", 503);
+        }
+        if (upload.isEmpty() || upload.getSize() > limit) {
+            String message = purpose == Purpose.KNOWLEDGE_SOURCE
+                    ? "PDF 文件大小须在 " + limit + " 字节以内" : "请上传 10 MB 以内的 PDF";
+            throw new ServiceException(message, 400);
         }
         byte[] bytes;
         try (InputStream source = upload.getInputStream()) {
-            bytes = source.readNBytes(MAX_BYTES + 1);
-            if (bytes.length > MAX_BYTES || bytes.length < 8
+            bytes = source.readNBytes(limit + 1);
+            if (bytes.length > limit || bytes.length < 8
                     || !"%PDF-".equals(new String(bytes, 0, 5, StandardCharsets.US_ASCII))) {
                 throw new ServiceException("文件不是有效的 PDF", 400);
             }

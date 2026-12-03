@@ -61,6 +61,38 @@ public class AiPrivateObjectStorage {
         client.deleteObject(bucket, key);
     }
 
+    /** 已退休的私有对象可重复删除，公开桶永远不作为清理目标。 */
+    public void purgePdf(String key) {
+        verifyPrivateBucket();
+        discard(key);
+    }
+
+    /** 只兼容旧上传生成的标准文件名，通过固定 OSS 客户端取源。 */
+    public byte[] readLegacyPdf(String url, int maxBytes) {
+        String prefix = "https://" + publicStorage.getBucketName() + "." + publicStorage.getEndpoint() + "/";
+        if (url == null || !url.startsWith(prefix)) {
+            throw new ServiceException("旧版原文需要重新上传", 404);
+        }
+        String key = url.substring(prefix.length());
+        if (!key.matches("[0-9a-fA-F]{32}\\.[pP][dD][fF]")) {
+            throw new ServiceException("旧版原文需要重新上传", 404);
+        }
+        try (InputStream input = client.getObject(publicStorage.getBucketName(), key).getObjectContent()) {
+            byte[] bytes = input.readNBytes(maxBytes + 1);
+            if (bytes.length == 0 || bytes.length > maxBytes) {
+                throw new ServiceException("旧版原文大小无效", 404);
+            }
+            return bytes;
+        } catch (OSSException ex) {
+            if ("NoSuchKey".equals(ex.getErrorCode())) {
+                throw new ServiceException("旧版原文已不可用", 404);
+            }
+            throw new ServiceException("旧版原文暂不可用", 503);
+        } catch (IOException | ClientException ex) {
+            throw new ServiceException("旧版原文暂不可用", 503);
+        }
+    }
+
     private void verifyPrivateBucket() {
         if (bucket.isBlank() || bucket.equalsIgnoreCase(publicStorage.getBucketName())) {
             throw new ServiceException("AI 私有文件存储尚未配置", 503);

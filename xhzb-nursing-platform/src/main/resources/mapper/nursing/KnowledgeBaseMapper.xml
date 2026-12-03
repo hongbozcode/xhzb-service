@@ -1,101 +1,27 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper
-PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
-"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.xhzb.nursing.mapper.KnowledgeBaseMapper">
-    
-    <resultMap type="KnowledgeBase" id="KnowledgeBaseResult">
-        <result property="id"    column="id"    />
-        <result property="title"    column="title"    />
-        <result property="category"    column="category"    />
-        <result property="tags"    column="tags"    />
-        <result property="status"    column="status"    />
-        <result property="priority"    column="priority"    />
-        <result property="documentUrl"    column="document_url"    />
-        <result property="createTime"    column="create_time"    />
-        <result property="updateTime"    column="update_time"    />
-        <result property="createBy"    column="create_by"    />
-        <result property="updateBy"    column="update_by"    />
-        <result property="remark"    column="remark"    />
-    </resultMap>
-
     <sql id="selectKnowledgeBaseVo">
-        select id, title, category, tags, status, priority, document_url, create_time, update_time, create_by, update_by, remark from knowledge_base
+        SELECT k.id, k.title, k.category, k.tags, k.status, k.priority,
+               k.create_time, k.update_time, k.create_by, k.update_by, k.remark,
+               k.source_version, k.active_source_version, k.active_build_id, k.current_job_id,
+               COALESCE(j.status, 'unparsed') AS parse_status, j.stage AS parse_stage, j.error_code AS parse_error_code
+        FROM knowledge_base k LEFT JOIN knowledge_job j ON j.job_id = k.current_job_id
     </sql>
 
-    <select id="selectKnowledgeBaseList" parameterType="KnowledgeBase" resultMap="KnowledgeBaseResult">
+    <select id="selectKnowledgeBaseList" parameterType="KnowledgeBase" resultType="KnowledgeBase">
         <include refid="selectKnowledgeBaseVo"/>
-        <where>  
-            <if test="title != null  and title != ''"> and title = #{title}</if>
-            <if test="category != null  and category != ''"> and category = #{category}</if>
-            <if test="tags != null  and tags != ''"> and tags = #{tags}</if>
-            <if test="status != null "> and status = #{status}</if>
-            <if test="priority != null  and priority != ''"> and priority = #{priority}</if>
-            <if test="documentUrl != null  and documentUrl != ''"> and document_url = #{documentUrl}</if>
-        </where>
-    </select>
-    
-    <select id="selectKnowledgeBaseById" parameterType="Long" resultMap="KnowledgeBaseResult">
-        <include refid="selectKnowledgeBaseVo"/>
-        where id = #{id}
+        WHERE k.deleted_at IS NULL
+        <if test="title != null and title != ''">AND k.title = #{title}</if>
+        <if test="category != null and category != ''">AND k.category = #{category}</if>
+        <if test="tags != null and tags != ''">AND k.tags = #{tags}</if>
+        <if test="status != null">AND k.status = #{status}</if>
+        <if test="priority != null and priority != ''">AND k.priority = #{priority}</if>
+        ORDER BY k.id DESC
     </select>
 
-    <insert id="insertKnowledgeBase" parameterType="KnowledgeBase" useGeneratedKeys="true" keyProperty="id">
-        insert into knowledge_base
-        <trim prefix="(" suffix=")" suffixOverrides=",">
-            <if test="title != null and title != ''">title,</if>
-            <if test="category != null and category != ''">category,</if>
-            <if test="tags != null">tags,</if>
-            <if test="status != null">status,</if>
-            <if test="priority != null and priority != ''">priority,</if>
-            <if test="documentUrl != null">document_url,</if>
-            <if test="createTime != null">create_time,</if>
-            <if test="updateTime != null">update_time,</if>
-            <if test="createBy != null">create_by,</if>
-            <if test="updateBy != null">update_by,</if>
-            <if test="remark != null">remark,</if>
-         </trim>
-        <trim prefix="values (" suffix=")" suffixOverrides=",">
-            <if test="title != null and title != ''">#{title},</if>
-            <if test="category != null and category != ''">#{category},</if>
-            <if test="tags != null">#{tags},</if>
-            <if test="status != null">#{status},</if>
-            <if test="priority != null and priority != ''">#{priority},</if>
-            <if test="documentUrl != null">#{documentUrl},</if>
-            <if test="createTime != null">#{createTime},</if>
-            <if test="updateTime != null">#{updateTime},</if>
-            <if test="createBy != null">#{createBy},</if>
-            <if test="updateBy != null">#{updateBy},</if>
-            <if test="remark != null">#{remark},</if>
-         </trim>
-    </insert>
-
-    <update id="updateKnowledgeBase" parameterType="KnowledgeBase">
-        update knowledge_base
-        <trim prefix="SET" suffixOverrides=",">
-            <if test="title != null and title != ''">title = #{title},</if>
-            <if test="category != null and category != ''">category = #{category},</if>
-            <if test="tags != null">tags = #{tags},</if>
-            <if test="status != null">status = #{status},</if>
-            <if test="priority != null and priority != ''">priority = #{priority},</if>
-            <if test="documentUrl != null">document_url = #{documentUrl},</if>
-            <if test="createTime != null">create_time = #{createTime},</if>
-            <if test="updateTime != null">update_time = #{updateTime},</if>
-            <if test="createBy != null">create_by = #{createBy},</if>
-            <if test="updateBy != null">update_by = #{updateBy},</if>
-            <if test="remark != null">remark = #{remark},</if>
-        </trim>
-        where id = #{id}
-    </update>
-
-    <delete id="deleteKnowledgeBaseById" parameterType="Long">
-        delete from knowledge_base where id = #{id}
-    </delete>
-
-    <delete id="deleteKnowledgeBaseByIds" parameterType="String">
-        delete from knowledge_base where id in 
-        <foreach item="id" collection="array" open="(" separator="," close=")">
-            #{id}
-        </foreach>
-    </delete>
+    <select id="selectKnowledgeBaseById" parameterType="Long" resultType="KnowledgeBase">
+        <include refid="selectKnowledgeBaseVo"/>
+        WHERE k.deleted_at IS NULL AND k.id = #{id}
+    </select>
 </mapper>

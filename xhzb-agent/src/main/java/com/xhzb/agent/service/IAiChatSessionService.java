@@ -29,7 +29,8 @@ public interface IAiChatSessionService {
                              String citations, String dependencies);
 
     /** Java 受理后的请求和有序模型输入。 */
-    record Claim(AiChatRun run, String prompt, List<HistoryMessage> history) { }
+    record Claim(AiChatRun run, String prompt, List<HistoryMessage> history,
+                 com.fasterxml.jackson.databind.node.ArrayNode historyDependencies) { }
 
     /** 唯一会进入模型历史的字段。 */
     record HistoryMessage(String role, String content) { }
